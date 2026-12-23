@@ -1,0 +1,12 @@
+record_id,category,date,amount,note,private_contact
+R01,Stationery,2026-12-01,12.50,Sale,fictional-ignore
+R02,Stationery,2026-12-02,7.25,Sale,fictional-ignore
+R03,Design,2026-12-02,18.00,New order,fictional-ignore
+R04,Design,2026-12-03,-3.75,Refund,fictional-ignore
+R05,Tools,2026-12-03,2.50,=1+2,fictional-ignore
+R06,Tools,2026-12-04,9.00,Sale,fictional-ignore
+R02,Stationery,2026-12-02,7.25,Duplicate,fictional-ignore
+R07,Design,2026-02-30,4.00,,fictional-ignore
+R08,Tools,2026-12-04,not-a-number,invalid,fictional-ignore
+R09,,2026-12-05,3.00,Missing group,fictional-ignore
+R10,Stationery,2026-12-05,3.00

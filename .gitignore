@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+/demo-new/
+/private/
+/*.local.csv
+/*.local.json
