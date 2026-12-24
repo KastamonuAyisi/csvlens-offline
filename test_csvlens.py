@@ -43,6 +43,28 @@ class CLITest(unittest.TestCase):
     def test_symlink(self):
         l=self.root/"link.csv";l.symlink_to(self.src)
         self.assertEqual(cli("inspect",l).returncode,2)
+    def test_duplicate_schema_keys_both_cli_paths(self):
+        schema=self.root/"ambiguous.json"
+        valid='{"columns":[{"name":"category","kind":"text","required":true},{"name":"amount","kind":"decimal","required":true}],"group_by":"category","amount":"amount","dedupe_by":[]}'
+        self.src.write_text("category,amount\nAlpha,1\n",encoding="utf-8")
+        cases=(
+            valid.replace('"group_by":"category"','"group_by":"PRIVATE_MARKER","group_by":"category"'),
+            valid.replace('"required":true','"required":false,"required":true',1),
+            valid.replace('"required":true','"PRIVATE_MARKER":false,"PRIVATE_MARKER":true,"required":true',1),
+        )
+        for raw in cases:
+            with self.subTest(raw=raw):
+                schema.write_text(raw,encoding="utf-8")
+                r=cli("audit",self.src,"--schema",schema,"--allow-group-labels","--export",self.out)
+                self.assertEqual(r.returncode,2);self.assertIn("duplicate schema key",r.stderr)
+                self.assertNotIn("PRIVATE_MARKER",r.stderr+r.stdout);self.assertFalse(self.out.exists())
+                r=subprocess.run([sys.executable,"-B",str(P/"cleaner.py"),str(self.src),str(schema),str(self.out)],capture_output=True,text=True)
+                self.assertEqual(r.returncode,2);self.assertIn("duplicate schema key",r.stderr)
+                self.assertNotIn("PRIVATE_MARKER",r.stderr+r.stdout);self.assertFalse(self.out.exists())
+        schema.write_text(valid,encoding="utf-8")
+        self.assertEqual(cli("audit",self.src,"--schema",schema).returncode,0)
+        r=subprocess.run([sys.executable,"-B",str(P/"cleaner.py"),str(self.src),str(schema),str(self.out)],capture_output=True,text=True)
+        self.assertEqual(r.returncode,0,r.stderr);self.assertTrue((self.out/"summary.json").is_file())
     def test_semicolon(self):
         self.src.write_text("category;amount\nAlpha;1.5\n",encoding="utf-8")
         sc=self.root/"small.json";sc.write_text(json.dumps({"columns":[{"name":"category","kind":"text","required":True},{"name":"amount","kind":"decimal","required":True}],"group_by":"category","amount":"amount","dedupe_by":[]}))
