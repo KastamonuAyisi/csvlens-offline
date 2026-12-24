@@ -1,6 +1,8 @@
 import csv,io,json,tempfile,unittest
 from pathlib import Path
-from cleaner import audit,make_html,parse_schema,Invalid,write_results
+from unittest.mock import MagicMock,patch
+import cleaner
+from cleaner import audit,make_html,parse_schema,Invalid,write_results,load_bytes
 S=json.loads((Path(__file__).parent/'schema.json').read_text())
 HEADER='record_id,category,date,amount,note,private_contact\n'
 class TestCleaner(unittest.TestCase):
@@ -43,6 +45,31 @@ class TestCleaner(unittest.TestCase):
             r=audit(p,S);a=Path(d)/'a';b=Path(d)/'b';write_results(a,*r);write_results(b,*audit(p,S))
             for f in a.iterdir():self.assertEqual(f.read_bytes(),(b/f.name).read_bytes())
             with self.assertRaises(FileExistsError):write_results(a,*r)
+    def test_actual_read_bounded_when_file_grows(self):
+        class Guarded(io.BytesIO):
+            def read(self,n=-1):
+                self.assert_limit(n)
+                return super().read(n)
+            @staticmethod
+            def assert_limit(n):
+                if n!=33:raise AssertionError("read must request cap+1 bytes")
+        path=MagicMock(spec=Path)
+        path.is_file.return_value=True
+        path.is_symlink.return_value=False
+        path.stat.return_value.st_size=1
+        path.read_bytes.side_effect=AssertionError("unbounded read")
+        path.open.return_value=Guarded(b'X'*100)
+        with patch.object(cleaner,'MAX_BYTES',32):
+            with self.assertRaisesRegex(Invalid,'exceeds cap'):audit(path,S)
+        path.open.assert_called_once_with('rb')
+        path.read_bytes.assert_not_called()
+    def test_bounded_read_exact_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'data'
+            p.write_bytes(b'X'*32)
+            self.assertEqual(load_bytes(p,32),b'X'*32)
+            p.write_bytes(b'X'*33)
+            with self.assertRaises(Invalid):load_bytes(p,32)
     def test_invalid_schema(self):
         bad=json.loads(json.dumps(S));bad['columns'][0]['name']='=bad'
         with self.assertRaises(Invalid):parse_schema(bad)

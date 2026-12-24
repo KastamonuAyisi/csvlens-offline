@@ -13,6 +13,12 @@ NUM=re.compile(r'^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,4})?$')
 FORMULA=re.compile(r'^[\s\u200b\ufeff]*[=+\-@]')
 CONTROLS=re.compile(r'[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]')
 class Invalid(Exception): pass
+def load_bytes(path,cap):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size>cap:raise Invalid('input missing, symlink or exceeds size cap')
+    # A regular file can grow after stat(); bound the actual read, not just its initial size.
+    with path.open('rb') as stream:data=stream.read(cap+1)
+    if len(data)>cap:raise Invalid('input exceeds cap')
+    return data
 def parse_schema(raw):
     if not isinstance(raw,dict) or set(raw)!={'columns','group_by','amount','dedupe_by'}:raise Invalid('schema keys invalid')
     cols=raw['columns']; required={'name','kind','required'}
@@ -48,9 +54,7 @@ def safe_cell(s,c):
     return s
 def audit(src,schema,delimiter=','):
     schema=parse_schema(schema)
-    if not src.is_file() or src.is_symlink() or src.stat().st_size>MAX_BYTES:raise Invalid('input missing, symlink or exceeds 16MiB')
-    payload=src.read_bytes()
-    if len(payload)>MAX_BYTES:raise Invalid('input exceeds cap')
+    payload=load_bytes(src,MAX_BYTES)
     cols=schema['columns']; names=[c['name'] for c in cols]
     rows=[]; errors=[]; counts=Counter(); grouped=defaultdict(lambda:[0,decimal.Decimal(0)])
     seen=set(); processed=0; neutral=0
@@ -110,8 +114,7 @@ def write_results(dest,names,rows,errors,summary):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('schema',type=Path);p.add_argument('output',type=Path);p.add_argument('--delimiter',choices=[',',';','\t'],default=',');a=p.parse_args()
     try:
-        if a.schema.stat().st_size>65536:raise Invalid('schema too large')
-        schema=json.loads(a.schema.read_text(encoding='utf-8'));res=audit(a.input,schema,a.delimiter)
+        schema=json.loads(load_bytes(a.schema,65536).decode('utf-8-sig'));res=audit(a.input,schema,a.delimiter)
         write_results(a.output,*res)
     except (Invalid,ValueError,TypeError,OSError) as e:
         # Never print raw values, file paths or Python error messages.

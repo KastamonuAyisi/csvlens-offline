@@ -2,14 +2,9 @@
 """CSV Lens: local CSV inspection, validation and explicit report export."""
 import argparse,csv,decimal,html,io,json,sys
 from pathlib import Path
-from cleaner import Invalid,audit,parse_schema,MAX_BYTES,MAX_COLS,MAX_ROWS,NAME
+from cleaner import Invalid,audit,parse_schema,load_bytes,MAX_BYTES,MAX_COLS,MAX_ROWS,NAME
 VERSION="0.1.0"
 DELIMS={"comma":",","semicolon":";","tab":"\t"}
-def load_bytes(path,cap):
-    if path.is_symlink() or not path.is_file() or path.stat().st_size>cap:raise Invalid("Input missing, symlink, or size exceeds limit")
-    with path.open("rb") as stream:data=stream.read(cap+1)
-    if len(data)>cap:raise Invalid("Input exceeds size limit")
-    return data
 def inspect_csv(path,delimiter,show_headers=False):
     raw=load_bytes(path,MAX_BYTES);csv.field_size_limit(65536)
     try:
