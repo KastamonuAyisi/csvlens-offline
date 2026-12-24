@@ -2,7 +2,7 @@
 """CSV Lens: local CSV inspection, validation and explicit report export."""
 import argparse,csv,decimal,html,io,json,sys
 from pathlib import Path
-from cleaner import Invalid,audit,parse_schema,load_bytes,MAX_BYTES,MAX_COLS,MAX_ROWS,NAME
+from cleaner import Invalid,audit,parse_schema,load_bytes,load_schema,MAX_BYTES,MAX_COLS,MAX_ROWS,NAME
 VERSION="0.1.0"
 DELIMS={"comma":",","semicolon":";","tab":"\t"}
 def inspect_csv(path,delimiter,show_headers=False):
@@ -28,7 +28,7 @@ def schema_from_specs(specs,group,amount,keys):
         cols.append({"name":parts[0],"kind":parts[1],"required":parts[2]=="required"})
     return parse_schema({"columns":cols,"group_by":group,"amount":amount,"dedupe_by":keys})
 def read_schema(path):
-    return parse_schema(json.loads(load_bytes(path,65536).decode("utf-8-sig")))
+    return load_schema(path)
 def private_summary(s,labels=False):
     return {**{k:v for k,v in s.items() if k!="groups"},"group_count":len(s["groups"]),**({"groups":s["groups"]} if labels else {})}
 def make_report(s):

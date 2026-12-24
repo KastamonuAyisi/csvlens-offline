@@ -19,6 +19,14 @@ def load_bytes(path,cap):
     with path.open('rb') as stream:data=stream.read(cap+1)
     if len(data)>cap:raise Invalid('input exceeds cap')
     return data
+def reject_duplicate_keys(pairs):
+    obj={}
+    for key,value in pairs:
+        if key in obj:raise Invalid('duplicate schema key')
+        obj[key]=value
+    return obj
+def load_schema(path):
+    return parse_schema(json.loads(load_bytes(path,65536).decode('utf-8-sig'),object_pairs_hook=reject_duplicate_keys))
 def parse_schema(raw):
     if not isinstance(raw,dict) or set(raw)!={'columns','group_by','amount','dedupe_by'}:raise Invalid('schema keys invalid')
     cols=raw['columns']; required={'name','kind','required'}
@@ -114,7 +122,7 @@ def write_results(dest,names,rows,errors,summary):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('input',type=Path);p.add_argument('schema',type=Path);p.add_argument('output',type=Path);p.add_argument('--delimiter',choices=[',',';','\t'],default=',');a=p.parse_args()
     try:
-        schema=json.loads(load_bytes(a.schema,65536).decode('utf-8-sig'));res=audit(a.input,schema,a.delimiter)
+        schema=load_schema(a.schema);res=audit(a.input,schema,a.delimiter)
         write_results(a.output,*res)
     except (Invalid,ValueError,TypeError,OSError) as e:
         # Never print raw values, file paths or Python error messages.
