@@ -65,6 +65,27 @@ class CLITest(unittest.TestCase):
         self.assertEqual(cli("audit",self.src,"--schema",schema).returncode,0)
         r=subprocess.run([sys.executable,"-B",str(P/"cleaner.py"),str(self.src),str(schema),str(self.out)],capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stderr);self.assertTrue((self.out/"summary.json").is_file())
+    def test_deep_schema_rejected_without_traceback_both_cli_paths(self):
+        schema=self.root/"deep.json"
+        raw='['*10000+'"PRIVATE_MARKER"'+']'*10000
+        self.assertLess(len(raw.encode("utf-8")),65536)
+        schema.write_text(raw,encoding="utf-8")
+        self.src.write_text("category,amount\nAlpha,1\n",encoding="utf-8")
+        commands=(
+            (sys.executable,"-B",str(P/"csvlens.py"),"audit",str(self.src),"--schema",str(schema),"--allow-group-labels","--export",str(self.out)),
+            (sys.executable,"-B",str(P/"cleaner.py"),str(self.src),str(schema),str(self.out)),
+        )
+        for cmd in commands:
+            with self.subTest(entry_point=Path(cmd[2]).name):
+                r=subprocess.run(cmd,capture_output=True,text=True)
+                self.assertEqual(r.returncode,2)
+                self.assertEqual(r.stdout,"")
+                self.assertTrue(r.stderr.startswith("ERROR: "))
+                self.assertEqual(len(r.stderr.splitlines()),1)
+                self.assertNotIn("Traceback",r.stderr)
+                self.assertNotIn("PRIVATE_MARKER",r.stderr)
+                self.assertNotIn(str(P),r.stderr)
+                self.assertFalse(self.out.exists())
     def test_semicolon(self):
         self.src.write_text("category;amount\nAlpha;1.5\n",encoding="utf-8")
         sc=self.root/"small.json";sc.write_text(json.dumps({"columns":[{"name":"category","kind":"text","required":True},{"name":"amount","kind":"decimal","required":True}],"group_by":"category","amount":"amount","dedupe_by":[]}))
