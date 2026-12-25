@@ -69,6 +69,7 @@ def audit(src,schema,delimiter=','):
     cols=schema['columns']; names=[c['name'] for c in cols]
     rows=[]; errors=[]; counts=Counter(); grouped=defaultdict(lambda:[0,decimal.Decimal(0)])
     seen=set(); processed=0; neutral=0
+    exported_keys=set();exported_groups=set();identity_collision=False
     csv.field_size_limit(65536)
     try:
         with io.StringIO(payload.decode('utf-8-sig'),newline='') as f:
@@ -96,12 +97,23 @@ def audit(src,schema,delimiter=','):
                 if keys:seen.add(key)
                 exported=[safe_cell(vals[c['name']],c) for c in cols]
                 neutral+=sum(a!=vals[c['name']] for a,c in zip(exported,cols))
+                exported_by_name=dict(zip(names,exported))
+                if keys:
+                    export_key=tuple(exported_by_name[k] for k in keys)
+                    if export_key in exported_keys:identity_collision=True
+                    exported_keys.add(export_key)
+                group_key=vals[schema['group_by']]
+                if group_key not in grouped:
+                    export_group=exported_by_name[schema['group_by']]
+                    if export_group in exported_groups:identity_collision=True
+                    exported_groups.add(export_group)
                 rows.append(exported)
-                g=grouped[vals[schema['group_by']]];g[0]+=1;g[1]+=decimal.Decimal(vals[schema['amount']])
+                g=grouped[group_key];g[0]+=1;g[1]+=decimal.Decimal(vals[schema['amount']])
     except (csv.Error,UnicodeError) as e:raise Invalid('CSV syntax or UTF-8 invalid; no partial report')
     # report uses aggregate group values only; approved group column must be non-PII.
     groups=[{'group':key,'rows':grouped[key][0],'sum':format(grouped[key][1],'f')} for key in sorted(grouped)]
     summary={'schema_version':1,'input_sha256':hashlib.sha256(payload).hexdigest(),'records':processed,'accepted':len(rows),'rejected':processed-len(rows),'ignored_input_columns':ignored,'neutralized_formula_text_cells':neutral,'issues_by_code':dict(sorted(counts.items())),'total':format(sum((decimal.Decimal(g['sum']) for g in groups),decimal.Decimal(0)),'f'),'groups':groups}
+    if identity_collision:summary['export_identity_collision']=True
     return names,rows,errors,summary
 def make_html(s):
     e=html.escape
@@ -112,6 +124,7 @@ def make_html(s):
     return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CSV quality and summary</title><style>
 :root{color-scheme:light;font-family:system-ui,sans-serif;color:#142b36;background:#eef4f5}*{box-sizing:border-box}body{margin:0}main{max-width:980px;margin:auto;padding:32px 16px}header{border-bottom:3px solid #11776a;padding-bottom:12px}h1{font-size:clamp(1.7rem,4vw,2.6rem);margin:0}p{line-height:1.5}section{margin-top:28px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.card,table{background:white;border:1px solid #c9d7d9;border-radius:12px}.card{padding:16px;overflow-wrap:anywhere}.card span{display:block;color:#3a5059;font-size:.9rem}.card strong{font-size:1.6rem}table{width:100%;border-spacing:0;text-align:left;table-layout:fixed;overflow:hidden}th,td{padding:12px;overflow-wrap:anywhere;border-bottom:1px solid #d7e2e5}thead{background:#d9ebe7}caption{text-align:left;padding:8px 0;color:#334d55}small{overflow-wrap:anywhere;display:block}a:focus{outline:3px solid #005aaf}footer{margin-top:28px;border-top:1px solid #c9d7d9;padding-top:12px}</style><main><header><h1>CSV quality &amp; summary</h1><p>Offline, deterministic results. Invalid and duplicate records were excluded from totals.</p></header><section aria-label="Overview"><div class="grid">"""+cards_html+"""</div></section><section><h2>Group summary</h2><table><caption>Accepted records grouped by the approved category field; totals use exact decimal arithmetic.</caption><thead><tr><th scope="col">Group</th><th scope="col">Rows</th><th scope="col">Total</th></tr></thead><tbody>"""+gr+"""</tbody></table></section><section><h2>Validation issues</h2><table><caption>Issue occurrences; a rejected record can contain multiple issues.</caption><thead><tr><th scope="col">Issue code</th><th scope="col">Count</th></tr></thead><tbody>"""+err+"""</tbody></table><p>Ignored input columns: """+str(s['ignored_input_columns'])+""". Formula-like text cells escaped in CSV: """+str(s['neutralized_formula_text_cells'])+""". No rejected cell values included in the issue log.</p></section><footer><small>Source SHA-256: """+e(s['input_sha256'])+"""</small><p>Not a financial audit. Category labels must be approved for sharing; no automatic PII recognition is claimed.</p></footer></main></html>"""
 def write_results(dest,names,rows,errors,summary):
+    if summary.get('export_identity_collision'):raise Invalid('CSV text escaping collides with a distinct dedupe key or group label; export blocked')
     dest.mkdir(mode=0o700,exist_ok=False)
     for name,header,items in [('cleaned.csv',names,rows),('issues.csv',['record_number','physical_end_line','column','issue_code'],errors)]:
         p=dest/name

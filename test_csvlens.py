@@ -86,6 +86,18 @@ class CLITest(unittest.TestCase):
                 self.assertNotIn("PRIVATE_MARKER",r.stderr)
                 self.assertNotIn(str(P),r.stderr)
                 self.assertFalse(self.out.exists())
+    def test_escaped_identity_collision_blocks_export(self):
+        sc=self.root/'collision_schema.json'
+        sc.write_text(json.dumps({'columns':[{'name':'id','kind':'text','required':True},{'name':'category','kind':'text','required':True},{'name':'amount','kind':'decimal','required':True}], 'group_by':'category','amount':'amount','dedupe_by':['id']}))
+        for entries in ((('=1+1','Alpha'),("'=1+1",'Beta')),(('A','=1+1'),('B',"'=1+1"))):
+            with self.subTest(entries=entries):
+                with self.src.open('w',encoding='utf-8',newline='') as f:
+                    w=csv.writer(f);w.writerow(['id','category','amount']);w.writerows([(*entries[0],'1.25'),(*entries[1],'-0.25')])
+                digest=hashlib.sha256(self.src.read_bytes()).hexdigest()
+                r=cli('audit',self.src,'--schema',sc);d=json.loads(r.stdout)
+                self.assertEqual(r.returncode,0);self.assertTrue(d['export_identity_collision']);self.assertEqual((d['accepted'],d['total']),(2,'1.00'));self.assertNotIn('groups',d)
+                for cmd in ((sys.executable,'-B',str(P/'csvlens.py'),'audit',str(self.src),'--schema',str(sc),'--allow-group-labels','--export',str(self.out)),(sys.executable,'-B',str(P/'cleaner.py'),str(self.src),str(sc),str(self.out))):
+                    r=subprocess.run(cmd,capture_output=True,text=True);self.assertEqual(r.returncode,2);self.assertIn('export blocked',r.stderr);self.assertFalse(self.out.exists());self.assertEqual(digest,hashlib.sha256(self.src.read_bytes()).hexdigest())
     def test_semicolon(self):
         self.src.write_text("category;amount\nAlpha;1.5\n",encoding="utf-8")
         sc=self.root/"small.json";sc.write_text(json.dumps({"columns":[{"name":"category","kind":"text","required":True},{"name":"amount","kind":"decimal","required":True}],"group_by":"category","amount":"amount","dedupe_by":[]}))
