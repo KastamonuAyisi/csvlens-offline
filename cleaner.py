@@ -26,7 +26,10 @@ def reject_duplicate_keys(pairs):
         obj[key]=value
     return obj
 def load_schema(path):
-    return parse_schema(json.loads(load_bytes(path,65536).decode('utf-8-sig'),object_pairs_hook=reject_duplicate_keys))
+    raw=load_bytes(path,65536).decode('utf-8-sig')
+    try:schema=json.loads(raw,object_pairs_hook=reject_duplicate_keys)
+    except RecursionError:raise Invalid('schema nesting too deep') from None
+    return parse_schema(schema)
 def parse_schema(raw):
     if not isinstance(raw,dict) or set(raw)!={'columns','group_by','amount','dedupe_by'}:raise Invalid('schema keys invalid')
     cols=raw['columns']; required={'name','kind','required'}

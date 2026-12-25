@@ -70,6 +70,13 @@ class TestCleaner(unittest.TestCase):
             self.assertEqual(load_bytes(p,32),b'X'*32)
             p.write_bytes(b'X'*33)
             with self.assertRaises(Invalid):load_bytes(p,32)
+    def test_decoder_recursion_error_sanitized(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'schema.json';p.write_text('{}')
+            with patch.object(cleaner.json,'loads',side_effect=RecursionError('PRIVATE_MARKER')):
+                with self.assertRaisesRegex(Invalid,'^schema nesting too deep$') as caught:
+                    cleaner.load_schema(p)
+                self.assertTrue(caught.exception.__suppress_context__)
     def test_invalid_schema(self):
         bad=json.loads(json.dumps(S));bad['columns'][0]['name']='=bad'
         with self.assertRaises(Invalid):parse_schema(bad)
