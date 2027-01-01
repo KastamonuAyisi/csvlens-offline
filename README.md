@@ -18,7 +18,7 @@ Requires Python 3.9+; tested on Linux with Python's standard library. No package
     python3 -B csvlens.py audit synthetic.csv --schema schema.json
     python3 -B csvlens.py audit synthetic.csv --schema schema.json --allow-group-labels --export demo-new
 
-Open demo-new/report.html locally. The new directory includes cleaned.csv, issues.csv, summary.json, report.html and COMPLETE.json. No existing file or output directory is overwritten. Absence of COMPLETE.json means an incomplete export: do not share it.
+Open demo-new/report.html locally. The new directory includes cleaned.csv, issues.csv, summary.json, report.html and COMPLETE.json. No existing file or output directory is overwritten. Absence of COMPLETE.json means an incomplete export: do not share it. Its presence alone is not proof of success. Before delivery, require exit status 0, all five expected files, and a readable marker with status complete and accepted/rejected counts matching summary.json. Review the files for private data. Use a private output location and do not modify it concurrently. This marker does not guarantee atomic publication or crash durability. This five-file contract applies to the csvlens.py audit --export command; the legacy cleaner.py entry point writes four files and does not emit COMPLETE.json.
 
 Inspect and audit are read-only without --export. By default inspect omits header names and audit omits category labels. Header names and categories can themselves be sensitive; explicitly opt in to disclose them locally.
 
@@ -37,7 +37,7 @@ Use :optional for optional fields; date requires YYYY-MM-DD, decimal requires a 
 - Text starting with spreadsheet formula markers gets an apostrophe prefix in CSV; import as text because subsequent conversion may remove the protection. Negative decimal numbers remain numeric. If escaping would collapse distinct accepted dedupe keys or group labels into the same exported text, read-only audit includes `export_identity_collision: true` and both export entry points fail before creating an output directory. Other text values may still lose distinguishability; CSV is not a reversible encoding for all spreadsheet imports. Review identity fields and use the original source for exact values.
 - The HTML report escapes dynamic values, contains no remote assets and uses a restrictive content security policy. It includes accessible headings, tables, captions and acceptance indicators.
 - Privacy depends on the user's allowlist and review; there is no automatic personal-data detection, currency conversion or financial advice. Keep input and reports in private storage. POSIX output permissions are restricted; Windows ACL support has not been verified.
-- An exit status of 0 means validation completed, not that every row was valid. Status 2 means invalid input/schema/output. Status 3 is --fail-on-rejected with rejected rows, without an export.
+- An exit status of 0 means validation completed, not that every row was valid. Status 2 means invalid input/schema/output or a failure to write the stdout summary. If writing the summary raises a handled error after the files were completed, CSV Lens reports that fact and retains the files; verify them before any delivery. A buffered stdout flush failure at interpreter shutdown may have a different exit status. Do not assume an exit 2 means there are no output files. Status 3 is --fail-on-rejected with rejected rows, without an export.
 
 ## Tests
 
