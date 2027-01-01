@@ -55,8 +55,14 @@ def export_report(dest,res):
         with (dest/name).open("x",encoding="utf-8") as f:f.write(contents)
         (dest/name).chmod(0o600)
     marker=dest/"COMPLETE.json"
-    with marker.open("x",encoding="utf-8") as f:json.dump({"status":"complete","version":VERSION,"accepted":s["accepted"],"rejected":s["rejected"]},f)
-    marker.chmod(0o600)
+    # Open exclusively before cleanup becomes our responsibility.
+    f=marker.open("x",encoding="utf-8")
+    try:
+        with f:json.dump({"status":"complete","version":VERSION,"accepted":s["accepted"],"rejected":s["rejected"]},f)
+        marker.chmod(0o600)
+    except (OSError,ValueError,TypeError):
+        marker.unlink(missing_ok=True)
+        raise
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version",action="version",version=VERSION)
@@ -68,6 +74,7 @@ def main(argv=None):
     q=sub.add_parser("audit",help="Read-only validation and aggregate summary")
     q.add_argument("input",type=Path);q.add_argument("--schema",type=Path,required=True);q.add_argument("--delimiter",choices=DELIMS,default="comma");q.add_argument("--export",type=Path);q.add_argument("--allow-group-labels",action="store_true",help="Approve disclosure of category labels locally");q.add_argument("--fail-on-rejected",action="store_true",help="Exit 3 if rejected rows; no export")
     a=parser.parse_args(argv)
+    export_complete=False
     try:
         if a.command=="inspect":out=inspect_csv(a.input,DELIMS[a.delimiter],a.show_headers)
         elif a.command=="schema":out=schema_from_specs(a.column,a.group,a.amount,a.dedupe)
@@ -77,9 +84,14 @@ def main(argv=None):
             out=private_summary(s,a.allow_group_labels)
             if a.fail_on_rejected and s["rejected"]:
                 print(json.dumps(out,ensure_ascii=False,indent=2));return 3
-            if a.export is not None:export_report(a.export,res);out["export_complete"]=True
+            if a.export is not None:
+                export_report(a.export,res)
+                export_complete=True
+                out["export_complete"]=True
         print(json.dumps(out,ensure_ascii=False,indent=2))
     except (Invalid,ValueError,TypeError,OSError,KeyError,decimal.InvalidOperation) as exc:
+        if export_complete:
+            print("ERROR: Export completed; could not write summary to stdout. Output files retained.",file=sys.stderr);return 2
         print("ERROR: "+(str(exc) if isinstance(exc,Invalid) else "Input/schema/output invalid; no completed export"),file=sys.stderr);return 2
     return 0
 if __name__=="__main__":sys.exit(main())
